@@ -38,6 +38,8 @@ const (
 	ALIBABA string = "alibaba"
 	// MOONSHOTAI identifies the Moonshot AI provider.
 	MOONSHOTAI string = "moonshotai"
+	// BEDROCK identifies the Amazon Bedrock provider.
+	BEDROCK string = "bedrock"
 )
 
 // ErrInvalidConfigProperty indicates invalid configuration.
@@ -116,6 +118,7 @@ var defaultAPIKeyEnvVars = map[string]string{
 	XAI:        "XAI_API_KEY",
 	ALIBABA:    "DASHSCOPE_API_KEY",
 	MOONSHOTAI: "MOONSHOT_API_KEY",
+	BEDROCK:    "AWS_BEARER_TOKEN_BEDROCK",
 }
 
 // resolveAPIKeysFromEnv fills empty api-key fields from well-known environment variables.
@@ -185,13 +188,18 @@ func resolveProviderAPIKey(pc *ProviderConfig) {
 			cfg.APIKey = key
 			pc.ClientConfig = cfg
 		}
+	case BedrockClientConfig:
+		if cfg.APIKey == "" {
+			cfg.APIKey = key
+			pc.ClientConfig = cfg
+		}
 	}
 }
 
 // ProviderConfig defines settings for an AI provider.
 type ProviderConfig struct {
 	// Name specifies unique identifier of the provider.
-	Name string `yaml:"name" validate:"required,oneof=openai openrouter google anthropic deepseek mistralai xai alibaba moonshotai"`
+	Name string `yaml:"name" validate:"required,oneof=openai openrouter google anthropic deepseek mistralai xai alibaba moonshotai bedrock"`
 
 	// ClientConfig holds provider-specific client settings.
 	ClientConfig ClientConfig `yaml:"client-config" validate:"required"`
@@ -331,6 +339,34 @@ func (c MoonshotAIClientConfig) GetEndpoint() string {
 		return "https://api.moonshot.ai/v1"
 	}
 	return c.Endpoint
+}
+
+const defaultBedrockRegion = "us-east-1"
+
+// BedrockClientConfig represents Amazon Bedrock provider settings.
+// Requests use Bedrock's OpenAI-compatible Chat Completions API with a Bedrock API key.
+type BedrockClientConfig struct {
+	// APIKey is the Amazon Bedrock API key (bearer token).
+	APIKey string `yaml:"api-key" validate:"required"`
+	// Region is the AWS region for the Bedrock Runtime endpoint.
+	// Defaults to us-east-1 when Endpoint is not set.
+	Region string `yaml:"region" validate:"omitempty"`
+	// Endpoint specifies the network endpoint URL for the API.
+	// If not specified, defaults to https://bedrock-runtime.{region}.amazonaws.com/v1
+	Endpoint string `yaml:"endpoint" validate:"omitempty,url"`
+}
+
+// GetEndpoint returns the Bedrock OpenAI-compatible Chat Completions base URL.
+// An explicit Endpoint takes precedence; otherwise the Bedrock Runtime URL is built from Region.
+func (c BedrockClientConfig) GetEndpoint() string {
+	if c.Endpoint != "" {
+		return c.Endpoint
+	}
+	region := c.Region
+	if region == "" {
+		region = defaultBedrockRegion
+	}
+	return fmt.Sprintf("https://bedrock-runtime.%s.amazonaws.com/v1", region)
 }
 
 // ToolConfig represents the configuration for a tool.
@@ -868,6 +904,42 @@ type MoonshotAIModelParams struct {
 	FrequencyPenalty *float32 `yaml:"frequency-penalty" validate:"omitempty,min=-2,max=2"`
 }
 
+// BedrockModelParams represents Amazon Bedrock model-specific settings.
+//
+// Bedrock's OpenAI-compatible Chat Completions API accepts a subset of OpenAI
+// chat completion parameters. Additional Bedrock-specific fields can be passed
+// through Extra (for example guardrail configuration).
+type BedrockModelParams struct {
+	// ResponseFormat configures how the model should format the response.
+	// - "json-schema": request structured outputs using a JSON schema
+	// - "json-object": request valid JSON output (no schema validation)
+	// - "text": plain text output
+	//
+	// When unset, MindTrial defaults to json-object for broader Bedrock model compatibility.
+	ResponseFormat *ModelResponseFormat `yaml:"response-format" validate:"omitempty,oneof=json-schema json-object text"`
+
+	// Temperature controls the randomness or "creativity" of the model's outputs.
+	// Values range from 0.0 to 2.0, with lower values making the output more focused and deterministic.
+	Temperature *float32 `yaml:"temperature" validate:"omitempty,min=0,max=2"`
+
+	// TopP limits token selection to the smallest set whose probabilities sum to P.
+	// Range: 0.0 to 1.0.
+	TopP *float32 `yaml:"top-p" validate:"omitempty,min=0,max=1"`
+
+	// MaxTokens sets an upper limit on the number of tokens the model can generate.
+	MaxTokens *int32 `yaml:"max-tokens" validate:"omitempty,min=1"`
+
+	// Stream enables streaming mode for the API response.
+	// When enabled, responses are streamed incrementally and buffered internally
+	// before processing. This is functionally transparent to the user.
+	Stream bool `yaml:"stream" validate:"omitempty"`
+
+	// Extra holds arbitrary Bedrock/OpenAI-compatible parameters forwarded to the request JSON.
+	// If both a typed parameter and an equivalent extra parameter are specified, the extra
+	// parameter takes precedence.
+	Extra map[string]any `yaml:",inline"`
+}
+
 // JudgeConfig defines configuration for an LLM judge used for semantic evaluation of complex open-ended task responses.
 // Judges analyze the meaning and quality of answers rather than performing exact text matching,
 // enabling evaluation of subjective or creative tasks where multiple valid interpretations exist.
@@ -980,6 +1052,12 @@ func (pc *ProviderConfig) UnmarshalYAML(value *yaml.Node) error {
 			return err
 		}
 		pc.ClientConfig = cfg
+	case BEDROCK:
+		cfg := BedrockClientConfig{}
+		if err := temp.ClientConfig.Decode(&cfg); err != nil {
+			return err
+		}
+		pc.ClientConfig = cfg
 	default:
 		return fmt.Errorf("%w: unknown client-config for provider: %s", ErrInvalidConfigProperty, temp.Name)
 	}
@@ -1065,6 +1143,12 @@ func decodeRuns(provider string, value *yaml.Node, out *[]RunConfig) error {
 				(*out)[i].ModelParams = params
 			case MOONSHOTAI:
 				params := MoonshotAIModelParams{}
+				if err := temp[i].ModelParams.Decode(&params); err != nil {
+					return err
+				}
+				(*out)[i].ModelParams = params
+			case BEDROCK:
+				params := BedrockModelParams{}
 				if err := temp[i].ModelParams.Decode(&params); err != nil {
 					return err
 				}

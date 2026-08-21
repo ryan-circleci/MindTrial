@@ -37,6 +37,8 @@ func NewProvider(ctx context.Context, cfg config.ProviderConfig, availableTools 
 		return NewAlibaba(cfg.ClientConfig.(config.AlibabaClientConfig), availableTools), nil
 	case config.MOONSHOTAI:
 		return NewMoonshotAI(cfg.ClientConfig.(config.MoonshotAIClientConfig), availableTools), nil
+	case config.BEDROCK:
+		return NewBedrock(cfg.ClientConfig.(config.BedrockClientConfig), availableTools), nil
 	}
 	return nil, fmt.Errorf("%w: %s", ErrUnknownProviderName, cfg.Name)
 }
