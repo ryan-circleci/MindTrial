@@ -6,7 +6,7 @@
 [![Go Version](https://img.shields.io/github/go-mod/go-version/petmal/mindtrial)](https://go.dev/)
 [![Go Reference](https://pkg.go.dev/badge/github.com/petmal/mindtrial.svg)](https://pkg.go.dev/github.com/petmal/mindtrial)
 
-**MindTrial** lets you test a single AI language model (LLM) or evaluate multiple models side-by-side. It supports providers like OpenAI, Google, Anthropic, DeepSeek, Mistral AI, xAI, Alibaba, Moonshot AI, and OpenRouter. You can create your own custom tasks with text prompts, plain text or structured JSON response formats, optional file attachments, and tool use for enhanced capabilities; validate responses through exact value matching or an LLM judge for semantic evaluation; and get results in easy-to-read HTML and CSV formats.
+**MindTrial** lets you test a single AI language model (LLM) or evaluate multiple models side-by-side. It supports providers like OpenAI, Google, Anthropic, DeepSeek, Mistral AI, xAI, Alibaba, Moonshot AI, OpenRouter, and Amazon Bedrock. You can create your own custom tasks with text prompts, plain text or structured JSON response formats, optional file attachments, and tool use for enhanced capabilities; validate responses through exact value matching or an LLM judge for semantic evaluation; and get results in easy-to-read HTML and CSV formats.
 
 ## Quick Start Guide
 
@@ -137,17 +137,24 @@ This file defines the tool's settings and target model configurations evaluated 
 > - **alibaba**: Alibaba (Qwen) models
 > - **moonshotai**: Moonshot AI (Kimi) models
 > - **openrouter**: OpenRouter-hosted models
+> - **bedrock**: Amazon Bedrock-hosted models (OpenAI-compatible Chat Completions API)
 
 > [!NOTE]
 > **Anthropic** and **DeepSeek** providers support configurable request timeout in the `client-config` section:
 >
 > - **request-timeout**: Sets the timeout duration for API requests (i.e. thinking).
 >
-> **Alibaba** and **Moonshot AI** providers support endpoint configuration in the `client-config` section:
+> **Alibaba**, **Moonshot AI**, and **Amazon Bedrock** providers support endpoint configuration in the `client-config` section:
 >
 > - **endpoint**: Specifies the network endpoint URL for the API. If not specified, defaults are:
 >   - **Alibaba**: *Singapore* endpoint (`https://dashscope-intl.aliyuncs.com/compatible-mode/v1`) for better international access. For *China* mainland, use `https://dashscope.aliyuncs.com/compatible-mode/v1`.
 >   - **Moonshot AI**: Public API endpoint (`https://api.moonshot.ai/v1`).
+>   - **Amazon Bedrock**: Bedrock Runtime Chat Completions endpoint for the configured region (`https://bedrock-runtime.{region}.amazonaws.com/v1`). Region defaults to `us-east-1`.
+>
+> **Amazon Bedrock** also accepts:
+>
+> - **region**: AWS region used to build the default Runtime endpoint (for example `us-east-1`, `us-west-2`). Ignored when `endpoint` is set.
+> - **api-key**: An Amazon Bedrock API key (bearer token). If empty, MindTrial falls back to `AWS_BEARER_TOKEN_BEDROCK`. Model IDs must be Bedrock inference profile IDs (for example `us.anthropic.claude-sonnet-4-6`), not native vendor names.
 
 > [!NOTE]
 > Some models support additional model-specific runtime configuration parameters.
@@ -252,6 +259,16 @@ This file defines the tool's settings and target model configurations evaluated 
 > - **max-tokens**: Controls the maximum number of tokens to generate for the chat completion.
 > - **presence-penalty**: Penalizes new tokens based on whether they appear in the text (range: -2.0 to 2.0, default: 0.0). Positive values increase the likelihood of the model discussing new topics.
 > - **frequency-penalty**: Penalizes new tokens based on their existing frequency in the text (range: -2.0 to 2.0, default: 0.0). Positive values reduce the likelihood of the model repeating the same phrases verbatim.
+>
+> Currently supported parameters for **Amazon Bedrock** models include:
+>
+> - **response-format**: Controls response format (values: `json-schema`, `json-object`, `text`). When unset, MindTrial defaults to `json-object` because many Bedrock-hosted models do not support strict JSON schema. Use `json-schema` only when the target model supports it.
+> - **temperature**: Controls randomness/creativity of responses (range: 0.0 to 2.0). Lower values produce more focused and deterministic outputs.
+> - **top-p**: Controls diversity via nucleus sampling (range: 0.0 to 1.0). Lower values produce more focused outputs.
+> - **max-tokens**: Controls the maximum number of tokens available to the model for generating a response.
+> - **stream**: If `true`, enables streaming mode for the API response. Responses are streamed incrementally and buffered internally before processing.
+>
+> Any additional parameters not listed above can be specified directly in `model-parameters` and will be forwarded to the Bedrock Chat Completions API (for example Bedrock Guardrails fields). Prefer typed parameters where they exist.
 
 > [!NOTE]
 > The results will be saved to `<output-dir>/<output-basename>.<format>`. If the result output file already exists, it will be replaced. If the log file already exists, it will be appended to.
@@ -436,6 +453,22 @@ config:
           model-parameters:
             temperature: 1.0
             max-tokens: 16000
+    - name: bedrock
+      retry-policy:
+        max-retry-attempts: 5
+        initial-delay-seconds: 30
+      client-config:
+        api-key: "<your-bedrock-api-key>"
+        region: "us-east-1"
+      runs:
+        - name: "Bedrock Claude Sonnet 4.6"
+          model: "us.anthropic.claude-sonnet-4-6"
+          max-requests-per-minute: 10
+        - name: "Bedrock Llama 3.3 70B"
+          model: "us.meta.llama3-3-70b-instruct-v1:0"
+          max-requests-per-minute: 10
+          model-parameters:
+            response-format: "json-object"
 ```
 
 ### tasks.yaml

@@ -309,6 +309,26 @@ config:
           max-requests-per-minute: 3
           model-parameters:
             max-tokens: 16000
+    - name: bedrock
+      retry-policy:
+        max-retry-attempts: 5
+        initial-delay-seconds: 30
+      client-config:
+        # Amazon Bedrock API key (bearer token). Falls back to AWS_BEARER_TOKEN_BEDROCK.
+        api-key: ""
+        region: "us-east-1"
+      runs:
+        - name: "Bedrock Claude Sonnet 4.6"
+          model: "us.anthropic.claude-sonnet-4-6"
+          max-requests-per-minute: 10
+        - name: "Bedrock Llama 3.3 70B"
+          model: "us.meta.llama3-3-70b-instruct-v1:0"
+          max-requests-per-minute: 10
+        - name: "Bedrock DeepSeek-R1"
+          model: "us.deepseek.r1-v1:0"
+          max-requests-per-minute: 10
+          disable-structured-output: true
+          text-only: true
   judges:
     - name: "default"
       provider:

@@ -279,6 +279,13 @@ func TestLoadConfigFromFile(t *testing.T) {
       runs:
           - name: "Kimi"
             model: "kimi-k2"
+    - name: bedrock
+      client-config:
+          api-key: "bedrock-test-key"
+          region: "us-west-2"
+      runs:
+          - name: "Claude on Bedrock"
+            model: "us.anthropic.claude-sonnet-4-6"
 `)),
 			},
 			want: &Config{
@@ -407,6 +414,21 @@ func TestLoadConfigFromFile(t *testing.T) {
 								{
 									Name:                 "Kimi",
 									Model:                "kimi-k2",
+									MaxRequestsPerMinute: 0,
+								},
+							},
+							Disabled: false,
+						},
+						{
+							Name: "bedrock",
+							ClientConfig: BedrockClientConfig{
+								APIKey: "bedrock-test-key",
+								Region: "us-west-2",
+							},
+							Runs: []RunConfig{
+								{
+									Name:                 "Claude on Bedrock",
+									Model:                "us.anthropic.claude-sonnet-4-6",
 									MaxRequestsPerMinute: 0,
 								},
 							},
@@ -581,6 +603,22 @@ func TestLoadConfigFromFile(t *testing.T) {
                     max-tokens: 2048
                     presence-penalty: 0.1
                     frequency-penalty: 0.2
+        - name: bedrock
+          client-config:
+              api-key: "bedrock-optional-test"
+              region: "eu-west-1"
+              endpoint: "https://bedrock-runtime.eu-west-1.amazonaws.com/v1"
+          runs:
+              - name: "Llama on Bedrock"
+                model: "us.meta.llama3-3-70b-instruct-v1:0"
+                model-parameters:
+                    response-format: json-object
+                    temperature: 0.4
+                    top-p: 0.9
+                    max-tokens: 2048
+                    stream: true
+                    amazon-bedrock-guardrailConfig:
+                      tagSuffix: "xyz"
 `)),
 			},
 			want: &Config{
@@ -824,6 +862,34 @@ func TestLoadConfigFromFile(t *testing.T) {
 										MaxTokens:        testutils.Ptr(int32(2048)),
 										PresencePenalty:  testutils.Ptr(float32(0.1)),
 										FrequencyPenalty: testutils.Ptr(float32(0.2)),
+									},
+								},
+							},
+							Disabled: false,
+						},
+						{
+							Name: "bedrock",
+							ClientConfig: BedrockClientConfig{
+								APIKey:   "bedrock-optional-test",
+								Region:   "eu-west-1",
+								Endpoint: "https://bedrock-runtime.eu-west-1.amazonaws.com/v1",
+							},
+							Runs: []RunConfig{
+								{
+									Name:                 "Llama on Bedrock",
+									Model:                "us.meta.llama3-3-70b-instruct-v1:0",
+									MaxRequestsPerMinute: 0,
+									ModelParams: BedrockModelParams{
+										ResponseFormat: testutils.Ptr(ModelResponseFormatJSONObject),
+										Temperature:    testutils.Ptr(float32(0.4)),
+										TopP:           testutils.Ptr(float32(0.9)),
+										MaxTokens:      testutils.Ptr(int32(2048)),
+										Stream:         true,
+										Extra: map[string]any{
+											"amazon-bedrock-guardrailConfig": map[string]any{
+												"tagSuffix": "xyz",
+											},
+										},
 									},
 								},
 							},
@@ -2613,6 +2679,45 @@ func TestAlibabaClientConfig_GetEndpoint(t *testing.T) {
 				Endpoint: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
 			},
 			expected: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, tt.config.GetEndpoint())
+		})
+	}
+}
+
+func TestBedrockClientConfig_GetEndpoint(t *testing.T) {
+	tests := []struct {
+		name     string
+		config   BedrockClientConfig
+		expected string
+	}{
+		{
+			name: "empty region and endpoint defaults to us-east-1 runtime",
+			config: BedrockClientConfig{
+				APIKey: "test-key",
+			},
+			expected: "https://bedrock-runtime.us-east-1.amazonaws.com/v1",
+		},
+		{
+			name: "region builds runtime endpoint",
+			config: BedrockClientConfig{
+				APIKey: "test-key",
+				Region: "us-west-2",
+			},
+			expected: "https://bedrock-runtime.us-west-2.amazonaws.com/v1",
+		},
+		{
+			name: "explicit endpoint takes precedence over region",
+			config: BedrockClientConfig{
+				APIKey:   "test-key",
+				Region:   "us-west-2",
+				Endpoint: "https://bedrock-mantle.us-east-1.api.aws/v1",
+			},
+			expected: "https://bedrock-mantle.us-east-1.api.aws/v1",
 		},
 	}
 
